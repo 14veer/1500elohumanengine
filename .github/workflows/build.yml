@@ -1,4 +1,4 @@
-name: Build Human Bot OEX APK
+name: Build Human Bot (Android APK + Windows exe)
 
 on:
   push:
@@ -30,13 +30,23 @@ jobs:
           TC="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
           build() {
             mkdir -p "app/src/main/jniLibs/$1"
-            "$TC/$2" -O2 -fPIE -pie -Wl,-z,max-page-size=16384 -o "app/src/main/jniLibs/$1/libhumanbot.so" engine/humanbot.c -lm
+            "$TC/$2" -O2 -fPIE -pie -Wl,-z,max-page-size=16384 -o "app/src/main/jniLibs/$1/libhumanbot.so" engine/humanbot.c -DNETDIR='"engine/"' -lm
           }
           build arm64-v8a aarch64-linux-android24-clang
           build armeabi-v7a armv7a-linux-androideabi24-clang
           build x86_64 x86_64-linux-android24-clang
           build x86 i686-linux-android24-clang
           ls -la app/src/main/jniLibs/*
+
+      - name: Build the Windows exe (plus a quick self-test)
+        run: |
+          gcc -O2 -DNETDIR='"engine/"' -o hb-selftest engine/humanbot.c -lm -lpthread
+          pip install ziglang
+          python3 -m ziglang cc -target x86_64-windows-gnu -O2 -DNETDIR='"engine/"' -o HumanBot.exe engine/humanbot.c -lm -lpthread
+          # quick self-test of the Linux build: it must answer with a legal move
+          printf 'uci\nisready\nposition startpos moves e2e4\ngo wtime 600000 btime 600000\n' | (HB_FAST=1 timeout 60 ./hb-selftest | tee test.out) || true
+          grep -q '^bestmove [a-h][1-8][a-h][1-8]' test.out
+          ls -la HumanBot.exe
 
       - uses: gradle/actions/setup-gradle@v4
         with:
@@ -50,12 +60,16 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: HumanBotEngine-apk
-          path: HumanBotEngine.apk
+          name: HumanBot-all
+          path: |
+            HumanBotEngine.apk
+            HumanBot.exe
 
       - name: Attach the APK to a release (easy download on a phone)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
           name: Human Bot Engine build ${{ github.run_number }}
-          files: HumanBotEngine.apk
+          files: |
+            HumanBotEngine.apk
+            HumanBot.exe
